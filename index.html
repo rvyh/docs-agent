@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agente de Documentos</title>
+  <script src="https://cdn.jsdelivr.net/npm/marked/lib/marked.umd.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: #f4f6f8; display: flex; flex-direction: column; height: 100vh; }
+    header { background: #1e293b; color: white; padding: 16px 24px; font-weight: 600; font-size: 1.1rem; }
+    #chat { flex: 1; overflow-y: auto; padding: 24px; max-width: 820px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .msg { padding: 14px 18px; border-radius: 12px; max-width: 85%; line-height: 1.5; }
+    .user { background: #2563eb; color: white; align-self: flex-end; border-bottom-right-radius: 2px; }
+    .bot { background: white; color: #1e293b; align-self: flex-start; border-bottom-left-radius: 2px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+    .status { font-size: 0.85rem; color: #64748b; font-style: italic; margin-bottom: 6px; }
+    .bot p:first-child { margin-top: 0; }
+    .bot p:last-child { margin-bottom: 0; }
+    form { background: white; border-top: 1px solid #e2e8f0; padding: 16px; display: flex; gap: 10px; justify-content: center; }
+    input { flex: 1; max-width: 720px; padding: 12px 16px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 1rem; outline: none; }
+    input:focus { border-color: #2563eb; }
+    button { background: #2563eb; color: white; border: none; padding: 0 20px; border-radius: 8px; font-size: 1rem; font-weight: 500; cursor: pointer; }
+    button:disabled { background: #94a3b8; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <header>Agente Inteligente de Documentos (LangGraph + pgvector)</header>
+  <div id="chat"></div>
+  <form id="form">
+    <input id="input" type="text" placeholder="Haz una pregunta sobre tus documentos..." autocomplete="off" required />
+    <button id="btn" type="submit">Enviar</button>
+  </form>
+
+  <script>
+    const chat = document.getElementById("chat");
+    const form = document.getElementById("form");
+    const input = document.getElementById("input");
+    const btn = document.getElementById("btn");
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const question = input.value.trim();
+      if (!question) return;
+
+      // Append user message
+      const userDiv = document.createElement("div");
+      userDiv.className = "msg user";
+      userDiv.textContent = question;
+      chat.appendChild(userDiv);
+
+      input.value = "";
+      input.disabled = true;
+      btn.disabled = true;
+
+      // Append bot container with live status line
+      const botDiv = document.createElement("div");
+      botDiv.className = "msg bot";
+      const statusDiv = document.createElement("div");
+      statusDiv.className = "status";
+      statusDiv.textContent = "Iniciando agente...";
+      const contentDiv = document.createElement("div");
+      botDiv.appendChild(statusDiv);
+      botDiv.appendChild(contentDiv);
+      chat.appendChild(botDiv);
+      chat.scrollTop = chat.scrollHeight;
+
+      try {
+        const res = await fetch("/chat/stream", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question }),
+        });
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          const lines = buffer.split("\n\n");
+          buffer = lines.pop();
+
+          for (const line of lines) {
+            if (!line.startsWith("data: ")) continue;
+            const payload = JSON.parse(line.slice(6));
+
+            if (payload.type === "status") {
+              statusDiv.textContent = payload.message;
+            } else if (payload.type === "answer") {
+              statusDiv.remove();
+              contentDiv.innerHTML = marked.parse(payload.answer);
+            }
+            chat.scrollTop = chat.scrollHeight;
+          }
+        }
+      } catch (err) {
+        statusDiv.textContent = "Error conectando con el servidor.";
+      } finally {
+        input.disabled = false;
+        btn.disabled = false;
+        input.focus();
+      }
+    });
+  </script>
+</body>
+</html>

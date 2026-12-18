@@ -1,0 +1,11 @@
+docling
+langgraph
+langchain-core
+langchain-text-splitters
+langchain-google-genai
+psycopg[binary]
+pgvector
+python-dotenv
+fastapi
+uvicorn
+pydantic
